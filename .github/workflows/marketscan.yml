@@ -1,12 +1,9 @@
 name: Smart Market Scanner
 
 on:
-  schedule:
-    # Full pattern scan once a day at 00:01 UTC (same as your current time)
-    - cron: '1 0 * * *'
-    # Quick price checks every hour (1-23)
-    - cron: '0 1-23 * * *'
-  workflow_dispatch:      # Manual trigger button
+  repository_dispatch:
+    types: [run-my-task]
+  workflow_dispatch:
     inputs:
       force_full_scan:
         description: 'Force full pattern scan'
