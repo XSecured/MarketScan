@@ -31,12 +31,12 @@ jobs:
     - name: Determine Run Type
       id: run_type
       run: |
-        if [[ "${{ github.event.schedule }}" == "1 0 * * *" ]] || [[ "${{ github.event.inputs.force_full_scan }}" == "true" ]]; then
+        if [[ "${{ github.event.client_payload.force_full_scan }}" == "true" ]] || [[ "${{ github.event.inputs.force_full_scan }}" == "true" ]]; then
           echo "mode=full_scan" >> $GITHUB_OUTPUT
-          echo "🔍 Running FULL PATTERN SCAN"
+          echo " Running FULL PATTERN SCAN"
         else
           echo "mode=price_check" >> $GITHUB_OUTPUT
-          echo "⚡ Running QUICK PRICE CHECK"
+          echo " ⚡ Running QUICK PRICE CHECK"
         fi
 
     - name: Run marketscan.py
