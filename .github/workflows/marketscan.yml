@@ -9,10 +9,22 @@ on:
         description: 'Force full pattern scan'
         required: false
         default: 'false'
+      dry_run:
+        description: 'Full scan printed to the log only. No Redis writes, no Telegram'
+        required: false
+        default: 'false'
+
+# One run at a time, so a price check cannot fight a full scan over Redis.
+# queue: max keeps every waiting run; the default would cancel the older one.
+concurrency:
+  group: marketscan
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
     - uses: actions/checkout@v6
@@ -24,14 +36,12 @@ jobs:
         cache: 'pip'
 
     - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip setuptools wheel
-        pip install -r requirements.txt
+      run: pip install -r requirements.txt
 
     - name: Determine Run Type
       id: run_type
       run: |
-        if [[ "${{ github.event.client_payload.force_full_scan }}" == "true" ]] || [[ "${{ github.event.inputs.force_full_scan }}" == "true" ]]; then
+        if [[ "${{ github.event.client_payload.force_full_scan }}" == "true" ]] || [[ "${{ github.event.inputs.force_full_scan }}" == "true" ]] || [[ "${{ github.event.inputs.dry_run }}" == "true" ]]; then
           echo "mode=full_scan" >> $GITHUB_OUTPUT
           echo "🔍 Running FULL PATTERN SCAN"
         else
@@ -45,20 +55,6 @@ jobs:
         TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         REDIS_URL: ${{ secrets.REDIS_URL }}
-        BOT_NAME: "reversal_bot"        
         RUN_MODE: ${{ steps.run_type.outputs.mode }}
-      run: |
-        python marketscan.py
-
-    #- name: Commit Level & Alert-ID Updates          # <- renamed for clarity
-      #if: always()
-      #run: |
-        #git config --local user.email "action@github.com"
-        #git config --local user.name  "Market Scanner Bot"
-
-        # stage only the files we care about
-        #git add detected_levels.json level_alert_message.json
-
-        # commit if there is anything new or deleted
-        #git diff --cached --quiet || git commit -m "auto: update level files $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-        #git push
+        DRY_RUN: ${{ github.event.inputs.dry_run }}
+      run: python marketscan.py
