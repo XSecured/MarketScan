@@ -74,5 +74,5 @@ def test_full_scan_then_hit_and_ping():
     report, board, edit, ping = [d for _, d in state["calls"]]
     assert "REVERSAL SCAN" in report["text"] and report["parse_mode"] == "HTML"
     assert "No hits yet today" in board["text"]
-    assert "BTC · 1D · 100" in edit["text"]
+    assert "BTC · 100" in edit["text"] and "DAILY" in edit["text"]
     assert "1 new hit" in ping["text"] and "2" in ping.get("reply_to_message_id", ping.get("reply_parameters", ""))

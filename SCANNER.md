@@ -31,6 +31,7 @@ On GitHub, "Run workflow" has a `dry_run` input.
 - One entry per coin: `1000SHIB`, `SHIB1000` and `SHIB` merge. Priority: Binance perp, Binance spot,
   Bybit perp, Bybit spot. The identical symbol always merges. A different spelling (`1000X`, or an alias such as `RAYSOL`)
   merges only if the price per coin is within 10%.
+- Stablecoins and wrapped or staked copies (`WBTC`, `STETH`, ...) are ignored: see `scanner/config.py`.
 - 3M candles are calendar quarters built from monthly candles.
 - A hit is stamped with the time the bot detected it.
 - The full scan first runs one price check, so touches since the last check are not lost.

@@ -92,3 +92,10 @@ def test_ignore_list_live_then_saved_copy_then_nothing():
     assert live[1] == "live" and len(live[0]) == 30
     assert cached == (live[0], "cache")
     assert nothing == (None, "none")
+
+
+def test_wrapped_copies_are_ignored_and_real_coins_are_not():
+    for s in "WBTC WBETH STETH BNSOL BBSOL METH CMETH STONE".split():
+        assert f"{s}USDT" in IGNORED_SYMBOLS
+    for s in ("BTCDOMUSDT", "ETHBTCUSDT", "BTCUSDT", "ETHUSDT", "METUSDT", "SOLVUSDT", "STONKUSDT", "WIFUSDT"):
+        assert s not in IGNORED_SYMBOLS
