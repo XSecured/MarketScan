@@ -86,7 +86,7 @@ class MarketScanBot:
         excluded |= {(l.exchange, l.market, l.symbol) for l in dropped}
         logging.info("Coins: %d kept, %d duplicates merged", len(kept), len(dropped))
         if splits:
-            logging.info("Same ticker, different price, kept separately: %s", " ".join(splits))
+            logging.info("Looks like the same coin but the price differs, kept both: %s", " ".join(splits))
         return kept, excluded, warnings
 
     # --- full scan --------------------------------------------------------

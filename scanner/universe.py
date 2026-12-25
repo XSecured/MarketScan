@@ -8,6 +8,9 @@ _PREFIX = re.compile(r"^(1000000|100000|10000|1000|1M)(?=[A-Z])")
 _SUFFIX = re.compile(r"(?<=[A-Z])(1000)$")
 PRICE_TOLERANCE = 0.10
 IGNORE_CACHE_SECONDS = 14 * 86_400
+# One coin under different tickers. The price check still applies, so a wrong entry cannot merge two coins.
+ALIASES = {"RAYSOL": "RAY", "RAYDIUM": "RAY", "PUMPFUN": "PUMP", "BEAMX": "BEAM", "DODOX": "DODO",
+           "LUNA2": "LUNA", "NEIROCTO": "NEIRO", "BTTC": "BTT"}
 
 
 @dataclass(frozen=True)
@@ -30,25 +33,31 @@ def split_multiplier(symbol: str) -> Tuple[str, int]:
 
 def merge_listings(listings: List[Listing], prices: Dict[Listing, float]):
     """Keeps the first listing of each coin (input order = priority).
-    Same ticker with a clearly different per-coin price is a different coin and is kept.
-    Returns (kept, dropped_duplicates, split_bases)."""
-    seen: Dict[str, List[Optional[float]]] = {}
-    kept, dropped, splits = [], [], []
+    The identical symbol is always the same coin, as in the original bot. A different spelling
+    (1000X, or an alias) merges only if its price per coin matches one already seen.
+    Returns (kept, dropped_duplicates, kept_apart)."""
+    seen: Dict[str, List[Optional[float]]] = {}      # coin -> per-coin prices seen
+    symbols: Set[str] = set()
+    kept, dropped, apart = [], [], []
     for item in listings:
         base, mult = split_multiplier(item.symbol)
+        coin = ALIASES.get(base, base)
         price = prices.get(item)
         per_coin = price / mult if price else None
-        others = seen.get(base)
-        duplicate = others is not None and any(
-            per_coin is None or o is None or abs(per_coin - o) <= PRICE_TOLERANCE * o for o in others)
+        others = seen.get(coin)
+        duplicate = others is not None and (item.symbol in symbols or any(
+            per_coin is None or o is None or abs(per_coin - o) <= PRICE_TOLERANCE * o for o in others))
+        symbols.add(item.symbol)
         if duplicate:
             dropped.append(item)
+            if per_coin is not None:
+                others.append(per_coin)
             continue
         if others is not None:
-            splits.append(base)
-        seen.setdefault(base, []).append(per_coin)
+            apart.append(f"{item.exchange}:{item.symbol}")
+        seen.setdefault(coin, []).append(per_coin)
         kept.append(item)
-    return kept, dropped, splits
+    return kept, dropped, apart
 
 
 def parse_ignore_list(text: str) -> Set[str]:
