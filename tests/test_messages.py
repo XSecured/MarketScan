@@ -44,14 +44,30 @@ def test_formatting():
     assert messages.name("A<BUSDT") == "A&lt;B"
 
 
-def test_board_is_newest_first():
-    hits = [level("OLDUSDT", at=NOW - 7200), level("NEWUSDT", at=NOW), level("MIDUSDT", at=NOW - 3600),
-            level("AAAUSDT", "1w", at=NOW)]
+def test_board_is_grouped_and_newest_first_inside_a_group():
+    hits = [level("OLDUSDT", at=NOW - 7200), level("FRESHUSDT", at=NOW), level("MIDUSDT", at=NOW - 3600),
+            level("WKUSDT", "1w", "bearish", at=NOW), level("BYBUSDT", ex="Bybit", at=NOW - 60)]
     text = messages.board(hits, NOW)[0]
-    assert [text.index(s) for s in ("AAA", "NEW ·", "MID", "OLD")] == \
-        sorted(text.index(s) for s in ("AAA", "NEW ·", "MID", "OLD"))
-    assert "4 today · 2 new" in text and "🆕" in text
+    order = ["5 today · 2 new", "NEW</b>", "BINANCE", "WEEKLY", "Bear", "WK ·", "DAILY", "Bull", "FRESH ·",
+             "EARLIER", "BINANCE", "MID ·", "OLD ·", "BYBIT", "BYB ·"]
+    at = 0
+    for piece in order:
+        at = text.index(piece, at) + len(piece)
+    rows = [l for l in text.splitlines() if " · 1.5" in l]
+    assert len(rows) == 5 and not any(e in l for l in rows for e in "🍏🔻🌕🌑")
     assert "No hits yet today" in messages.board([], NOW)[0]
+
+
+def test_a_split_message_repeats_its_headings():
+    hits = [level(f"C{i:04d}USDT", "1w", "bearish", "Bybit", at=NOW - 60) for i in range(700)]
+    chunks = messages.board(hits, NOW)
+    assert len(chunks) > 2
+    for c in chunks:
+        assert all(h in c for h in ("BYBIT", "WEEKLY", "Bear")) and messages.tg_len(c) <= 4000
+        assert not c.endswith("</b>")
+    assert sum(c.count(" · 1.5 · ") for c in chunks) == 700
+    report = messages.scan_report([level(f"LONGCOINNAME{i:04d}USDT") for i in range(900)], [], 900, 100, [], NOW)
+    assert len(report) > 2 and all("BINANCE" in c and "Bull" in c for c in report if "LONGCOINNAME" in c)
 
 
 def test_ping():

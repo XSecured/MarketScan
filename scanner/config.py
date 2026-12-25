@@ -10,10 +10,16 @@ RWUSD USAT
 EUR EURI AEUR EURC EURT EURQ EURR EUROP GBP AUD KGST
 """.split()
 
+# Wrapped and staked copies of coins that are scanned under their own name.
+WRAPPED_BASES = """
+WBTC CBBTC TBTC LBTC SOLVBTC WETH WBETH STETH WSTETH CBETH RETH WEETH EZETH RSETH METH CMETH STONE
+WBNB WSOL BNSOL BBSOL JITOSOL MSOL JUPSOL STSOL
+""".split()
+
 # Non-stables that were already on the hand-written ignore list.
 ALSO_IGNORED = ("ZKJUSDT", "GODSUSDT", "IDOLUSDT", "ETH3LUSDT")
 
-IGNORED_SYMBOLS = frozenset(f"{b}USDT" for b in STABLE_BASES) | frozenset(ALSO_IGNORED)
+IGNORED_SYMBOLS = frozenset(f"{b}USDT" for b in STABLE_BASES + WRAPPED_BASES) | frozenset(ALSO_IGNORED)
 
 
 def _env(name: str, default: str = ""):

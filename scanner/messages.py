@@ -10,13 +10,20 @@ from telegram.error import BadRequest, RetryAfter, TelegramError
 from .signals import TF_TAG, TIMEFRAMES
 
 LOCAL = timezone(timedelta(hours=3))
-EXCHANGES = (("Binance", "🟡"), ("Bybit", "⚫"))
-ICON = dict(EXCHANGES)
-SIDES = (("bullish", "🟢"), ("bearish", "🔴"))
-SIDE = dict(SIDES)
-LEGEND = "🟡 Binance   ⚫ Bybit"
+EXCHANGES = (("Binance", "🌕"), ("Bybit", "🌑"))
+SIDES = (("bullish", "🍏"), ("bearish", "🔻"))
+SIDE_NAME = {"bullish": "Bull", "bearish": "Bear"}
+RULE = "━━━━━━━━━━━━━━━"
 TITLES = {"3M": "🗓 <b>3 MONTH</b>", "1M": "📅 <b>MONTHLY</b>", "1w": "📆 <b>WEEKLY</b>", "1d": "☀️ <b>DAILY</b>"}
 COLLAPSED = {"1w", "1d"}
+
+
+class Head(str):
+    """A heading line. If a message is split, the headings above the cut are repeated."""
+    def __new__(cls, text: str, level: int):
+        obj = super().__new__(cls, text)
+        obj.level = level
+        return obj
 
 
 def name(symbol: str) -> str:
@@ -38,6 +45,10 @@ def clock(ts: float) -> str:
 
 def day(ts: float) -> str:
     return datetime.fromtimestamp(ts, LOCAL).strftime("%a %d %b")
+
+
+def banner(title: str) -> str:
+    return f"{RULE}\n{title}\n{RULE}"
 
 
 def wrap(prefix: str, items: list, sep: str = ", ", width: int = 900) -> list:
@@ -66,16 +77,24 @@ def pack(sections: list, limit: int) -> list:
                 body = f"<blockquote expandable>{body}</blockquote>"
             return "\n".join(p for p in (title, body) if p) + "\n\n"
 
-        buffer = []
+        buffer, context = [], {}
         for line in lines:
             if tg_len(current + block(buffer + [line])) > limit:
+                while buffer and (buffer[-1] == "" or isinstance(buffer[-1], Head)):
+                    buffer.pop()             # never leave a heading at the bottom of a message
                 if buffer:
                     current += block(buffer)
-                    buffer = []
                 if current.strip():
                     chunks.append(current.rstrip())
                     current = ""
+                level = getattr(line, "level", 99)
+                buffer = [h for k, h in sorted(context.items()) if k < level]
+                if line == "":
+                    continue
             buffer.append(line)
+            if isinstance(line, Head):
+                context = {k: v for k, v in context.items() if k < line.level}
+                context[line.level] = line
         if buffer:
             current += block(buffer)
     if current.strip():
@@ -87,19 +106,23 @@ def scan_report(results, squeeze, pairs, loaded_pct, warnings, now, limit=4000) 
     bull = sum(r.signal_type == "bullish" for r in results)
     header = [f"📊 <b>REVERSAL SCAN</b> · {day(now)} {clock(now)} (UTC+3)",
               f"{pairs:,} pairs · {loaded_pct}% loaded",
-              f"🟢 {bull} bull · 🔴 {len(results) - bull} bear"]
+              f"🍏 {bull} bull   🔻 {len(results) - bull} bear"]
     header += [f"⚠️ {html.escape(w)}" for w in warnings]
     sections = [("", header, False)]
     for tf in TIMEFRAMES:
         lines, count = [], 0
         for exchange, icon in EXCHANGES:
-            for side, dot in SIDES:
+            groups = []
+            for side, mark in SIDES:
                 names = sorted(name(r.symbol) for r in results
                                if (r.interval, r.exchange, r.signal_type) == (tf, exchange, side))
-                lines += wrap(f"{icon}{dot} ", names)
-                count += len(names)
+                if names:
+                    groups += ["", Head(f"{mark} <b>{SIDE_NAME[side]}</b> · {len(names)}", 2)] + wrap("", names)
+                    count += len(names)
+            if groups:
+                lines += (["", ""] if lines else []) + [Head(f"{icon} <b>{exchange.upper()}</b>", 1)] + groups
         if lines:
-            title = TITLES[tf] + (f" · {count}" if tf in COLLAPSED else "")
+            title = banner(TITLES[tf] + (f" · {count}" if tf in COLLAPSED else ""))
             sections.append((title, lines, tf in COLLAPSED))
     if not results:
         sections.append(("", ["❌ No reversal signals."], False))
@@ -110,9 +133,10 @@ def scan_report(results, squeeze, pairs, loaded_pct, warnings, now, limit=4000) 
             parts = [f"{name(x.symbol)} {x.movement_percent:.2f}%" for x in items[:10]]
             if len(items) > 10:
                 parts.append(f"+{len(items) - 10} more")
-            lines += wrap(f"{icon} ", parts, sep=" · ")
-        sections.append(("💤 <b>SQUEEZE (&lt;1%)</b>", lines, False))
-    sections.append(("", [LEGEND], False))
+            if parts:
+                lines += ([""] if lines else []) + [Head(f"{icon} <b>{exchange.upper()}</b>", 1)]
+                lines += wrap("", parts, sep=" · ")
+        sections.append((banner("💤 <b>SQUEEZE (&lt;1%)</b>"), lines, False))
     return pack(sections, limit)
 
 
@@ -120,31 +144,49 @@ def _order(h):
     return -h.hit_timestamp, TIMEFRAMES.index(h.interval), h.symbol, h.exchange
 
 
-def _hit_line(h) -> str:
-    return (f"{clock(h.hit_timestamp)} {SIDE[h.signal_type]} {name(h.symbol)} · {TF_TAG[h.interval]} · "
-            f"{fmt_price(h.level_price)} {ICON.get(h.exchange, '')}")
+def _grouped(hits, with_time: bool) -> list:
+    """Exchange -> timeframe -> bull/bear. Newest first inside each group."""
+    lines = []
+    for exchange, icon in EXCHANGES:
+        block = []
+        for tf in TIMEFRAMES:
+            rows = []
+            for side, mark in SIDES:
+                group = [h for h in hits if (h.exchange, h.interval, h.signal_type) == (exchange, tf, side)]
+                if group:
+                    rows += ([""] if rows else []) + [Head(f"{mark} <b>{SIDE_NAME[side]}</b>", 3)]
+                    rows += [f"{name(h.symbol)} · {fmt_price(h.level_price)}" +
+                             (f" · {clock(h.hit_timestamp)}" if with_time else "")
+                             for h in sorted(group, key=_order)]
+            if rows:
+                block += ["", Head(TITLES[tf], 2)] + rows
+        if block:
+            lines += (["", ""] if lines else []) + [Head(f"{icon} <b>{exchange.upper()}</b>", 1)] + block
+    return lines
 
 
 def board(hits, stamp: float, limit=4000) -> list:
     title = f"⚡ <b>LEVEL HITS</b> · {day(stamp)}"
     if not hits:
         return pack([("", [title, f"No hits yet today · updated {clock(stamp)}"], False)], limit)
-    hits = sorted(hits, key=_order)          # newest first
     new = [h for h in hits if h.hit_timestamp == stamp]
     old = [h for h in hits if h.hit_timestamp != stamp]
     sections = [("", [title, f"{len(hits)} today · {len(new)} new · updated {clock(stamp)}"], False),
-                ("🆕 <b>NEW</b>", [_hit_line(h) for h in new], False),
-                ("<b>EARLIER</b>", [_hit_line(h) for h in old], False),
-                ("", [LEGEND], False)]
+                (banner("🆕 <b>NEW</b>"), _grouped(new, False), False),
+                (banner("🕘 <b>EARLIER TODAY</b>"), _grouped(old, True), False)]
     return pack(sections, limit)
 
 
 def ping(new_hits, stamp: float) -> str:
     hits = sorted(new_hits, key=_order)
     lines = [f"⚡ <b>{len(hits)} new hit{'s' if len(hits) != 1 else ''}</b> · {clock(stamp)}"]
-    lines += [f"{SIDE[h.signal_type]} {name(h.symbol)} · {TF_TAG[h.interval]}" for h in hits[:15]]
+    for side, mark in SIDES:
+        group = [h for h in hits[:15] if h.signal_type == side]
+        if group:
+            lines += ["", f"{mark} <b>{SIDE_NAME[side]}</b>"]
+            lines += [f"{name(h.symbol)} · {TF_TAG[h.interval]}" for h in group]
     if len(hits) > 15:
-        lines.append(f"+{len(hits) - 15} more")
+        lines += ["", f"+{len(hits) - 15} more"]
     return "\n".join(lines)
 
 
